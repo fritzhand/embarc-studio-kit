@@ -2,8 +2,8 @@
    a description, a JSON Schema for its arguments, hints (MCP annotations), and a function.
 
    The tools run the kit's own scripts, so a tool does exactly what the matching npm script does. The long ones
-   (transcribe, record, voice, cut, the example) run as jobs (mcp/jobs.mjs): they wait up to wait_seconds, then hand
-   back a job id while the work carries on.
+   (a folder of footage, transcribe, record, voice, the card samples, cut, the example) run as jobs (mcp/jobs.mjs):
+   they wait up to wait_seconds, then hand back a job id while the work carries on.
 
    What the tools guarantee (mcp/README.md): files are written only inside projects/ and brands/; a cut is checked
    before it is saved, and refused, with nothing written, when it names a sentence the transcript does not have, has a
@@ -11,17 +11,27 @@
    as pictures, so the assistant can look before it hands anything over. What no tool can check, the instructions ask
    of the assistant: never invent, and keep a quote word for word. */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { TEMPLATES } from '../engines/cards/render.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TEMPLATES, chromePath } from '../engines/cards/render.mjs';
 import { HF_ENV, hyperframes } from '../engines/motion/motion.mjs';
 import { createJobs, tail } from './jobs.mjs';
 
 /** What the server tells an assistant before its first call (MCP's instructions). */
-export const INSTRUCTIONS = `These tools run the Embarc Collective Studio kit on this computer: post-production engines that turn a founder's studio recording into a founder video, short clips, and product videos, with cards, captions, a voiceover, and music. Start with get_status. The kit's manual is AGENTS.md (read_file), and the cut.json schema is engines/cut/README.md.
+export const INSTRUCTIONS = `These tools run the Embarc Collective Studio kit on this computer: post-production engines that turn a founder's footage into the long edit of the whole conversation, a founder video, short clips, and product videos, with cards, captions, a voiceover, and music, in the founder's brand. The kit's manual is AGENTS.md (read_file), and the cut.json schema is engines/cut/README.md.
 
-The work goes in this order: prepare (engines/interview/PREP.md), record the interview in the studio, import_media, transcribe, storyboard (projects/<name>/storyboard.md, as engines/cut/STORYBOARD.md describes), record_website and screenshot for the product, write cut.json with write_file, cut_video, then look at the contact sheet. The founder_video, prepare_session, storyboard, product_video, and short_clips prompts have the steps.
+Most founders come with a finished shoot and want everything made from it. The make_everything prompt is that flow; when they ask you to make their content and name no single piece, follow it:
+1. get_status. If a tool the engines need is missing, walk them through the fix npm run doctor prints for it.
+2. Their footage: create_project, then import_media with the folder (or each file).
+3. Their brand: import_brand with their brand kit folder, then brand.css with write_file. With only a website, screenshot it to read the colors. Ask before you guess a color, and ask for their website's address.
+4. Five questions, one at a time: who it is for; what to make (everything is the default); where it will be posted, which sets the shapes (video in 9:16 or 16:9, posts in 4:5 or 1:1); what people should remember and do next, for the end card; and anything to leave out.
+5. transcribe, and check names and figures with them.
+6. A sample for their approval: one clip of 20 to 40 seconds from their strongest answer with cut_video (captions, their name and role, the end card), and sample_cards. Show both contact sheets. Make nothing else until they approve.
+7. Then make everything they asked for, and look at every contact sheet. The long edit is the whole conversation in 16:9, in recorded order, cut with the same editor: clips in sentence order, pauses tightened, false starts and retakes left out between clips or trimmed with trim_in and trim_out. Posts and one-pagers go through the collateral builder (fetch_engines, share_brand, then vendor/collateral-builder/AGENTS.md), which needs a client that can run commands, such as Claude Code.
+
+For one piece at a time, the founder_video, prepare_session, storyboard, product_video, and short_clips prompts have the steps.
 
 The kit keeps these rules, and so do you:
 - Never invent a fact. Every name, title, figure, date, and claim on screen comes from the recording, from the founder, or from a file they gave you. A stat card needs data.source. If you do not have a fact, leave the card out and say so.
@@ -36,7 +46,7 @@ write_file checks a cut before saving it and refuses, writing nothing, when a se
 
 Captions light up the word being spoken. Cards can move: "motion": true in cut.json animates the titles, figures, quotes, how-to steps, the site and end cards, and the lower third, drawn by HyperFrames from the same brand (downloaded on first use; without it the cards stay still). For a motion graphic the kit has no card for, such as a chart, build it as a HyperFrames project and bring it in with render_motion.
 
-Transcribing, recording, voiceovers, and cuts take from seconds to several minutes. Each waits up to wait_seconds (default 45), then hands back a job id while the job keeps running; call job_status with that id to wait for it.`;
+Importing a folder of footage, transcribing, recording, voiceovers, card samples, and cuts take from seconds to several minutes. Each waits up to wait_seconds (default 45), then hands back a job id while the job keeps running; call job_status with that id to wait for it.`;
 
 export const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 export class Refused extends Error {}
@@ -46,6 +56,14 @@ const PY = process.platform === 'win32' ? 'python' : 'python3';
 const VIDEO = ['.mp4', '.mov', '.m4v', '.mkv', '.webm'];
 const AUDIO = ['.wav', '.mp3', '.m4a', '.aac', '.aiff'];
 const IMAGE = ['.png', '.jpg', '.jpeg', '.webp'];
+const MEDIA = [...VIDEO, ...AUDIO, ...IMAGE];
+const LOGO = ['.svg', '.png', '.jpg', '.jpeg', '.webp'];
+const FONT = ['.woff2', '.woff', '.ttf', '.otf'];
+const MAX_IMPORT = 200;    // files one import copies; calling it again brings the next ones
+const MAX_LOOK = 20_000;   // entries a folder search looks at before it stops, so a whole disk is not searched by mistake
+const MAX_FRAMES = 4;      // pictures a folder import returns
+const SAMPLE_ORDER = ['title', 'stat', 'quote', 'end', 'lower', 'caption', 'placeholder'];
+const COPIER = fileURLToPath(new URL('./copy-files.mjs', import.meta.url));
 const READ_TEXT = ['.md', '.json', '.css', '.txt', '.html', '.csv', '.mjs', '.js', '.py', '.yml', '.yaml', '.toml'];
 const WRITE_TEXT = ['.json', '.md', '.css', '.txt', '.html'];
 const MAX_WRITE = 2 * 1024 * 1024;
@@ -101,6 +119,103 @@ const mb = (f) => `${(statSync(f).size / 1e6).toFixed(1)} MB`;
 const inside = (root, p) => { const r = relative(root, p); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
 const posix = (p) => p.split(sep).join('/');
 const norm = (s) => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const home = (p) => p.replace(/^~(?=$|[\\/])/, homedir());
+const clean = (name) => name.replace(/[^\w.-]+/g, '-');
+const size = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+/** Up to `n` items of `list`, and how many more there are. */
+const few = (list, n = 8) => (list.length > n ? `${list.slice(0, n).join(', ')}, and ${list.length - n} more` : list.join(', '));
+
+/** The files in `dir` and its subfolders that `keep` takes, in name order, and what was left out: other files, hidden
+    files and folders (skipped), and links that lead outside `dir` (never followed). Stops after MAX_LOOK entries. */
+function walk(dir, keep) {
+  const top = realpathSync(dir);
+  const found = { files: [], other: [], hidden: 0, outside: [], stopped: false };
+  const seen = new Set();
+  let looked = 0;
+  const visit = (d) => {
+    let names;
+    try {
+      const real = realpathSync(d);
+      if (seen.has(real)) return;
+      seen.add(real);
+      names = readdirSync(d).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    } catch { return; }
+    for (const name of names) {
+      if (found.stopped) return;
+      if (++looked > MAX_LOOK) { found.stopped = true; return; }
+      if (name.startsWith('.')) { found.hidden++; continue; }
+      const p = join(d, name);
+      const rel = posix(relative(dir, p));
+      let target;
+      let st;
+      try { target = realpathSync(p); st = statSync(target); } catch { continue; }
+      if (!inside(top, target)) found.outside.push(rel);
+      else if (st.isDirectory()) visit(p);
+      else if (st.isFile()) { if (keep(p)) found.files.push(p); else found.other.push(rel); }
+    }
+  };
+  visit(dir);
+  return found;
+}
+
+/** Where each of `files` goes: the folder `where(f)` names, under the file's own name, or, when two files share a
+    name (a clip from each camera, say), under its path inside `src` with dashes, such as cam-a-C0001.MP4. Names are
+    compared without case, as a Mac's disk does. */
+function namesFor(files, src, where) {
+  const own = (f) => clean(basename(f));
+  const key = (folder, name) => `${folder}/${name}`.toLowerCase();
+  const count = new Map();
+  for (const f of files) count.set(key(where(f), own(f)), (count.get(key(where(f), own(f))) ?? 0) + 1);
+  const taken = new Set();
+  return files.map((f) => {
+    const folder = where(f);
+    const long = clean(posix(relative(src, f)).replace(/\//g, '-')) || own(f);
+    let name = count.get(key(folder, own(f))) > 1 ? long : own(f);
+    for (let k = 2; taken.has(key(folder, name)); k++) name = long.replace(/(\.[^.]*)?$/, `-${k}$1`);
+    taken.add(key(folder, name));
+    return { src: f, folder, name };
+  });
+}
+
+/** What a folder import left out, as a list, or ''. `kind` names the files it took, such as "logos or fonts". */
+function leftOut(found, kind, more = 0, again = '') {
+  const l = [];
+  if (more) l.push(`${more} more ${kind}, past the ${MAX_IMPORT} one call copies.${again}`);
+  if (found.other.length) l.push(`${found.other.length} file(s) that are not ${kind}: ${few(found.other)}`);
+  if (found.hidden) l.push(`${found.hidden} hidden file(s) or folder(s)`);
+  if (found.outside.length) l.push(`${found.outside.length} link(s) that lead outside the folder, not followed: ${few(found.outside)}`);
+  if (found.stopped) l.push(`the rest of the folder: it holds more than ${MAX_LOOK.toLocaleString('en-US')} files, so the search stopped. Give a smaller folder`);
+  return l.length ? `Left out:\n- ${l.join('\n- ')}` : '';
+}
+
+/** One picture of `cells` in a grid, each over its label, drawn by headless Chrome, which reads SVG (ffmpeg does
+    not). A cell is HTML for a box `w` by `h` pixels; `css` styles it. Null without Chrome. */
+function sheet(cells, { cols, w, h, css = '' }, env) {
+  let chrome;
+  try { chrome = chromePath(); } catch { return null; }
+  const tmp = mkdtempSync(join(tmpdir(), 'studio-mcp-'));
+  try {
+    const n = Math.min(cols, cells.length);
+    const rows = Math.ceil(cells.length / n);
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const html = `<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff}
+body{padding:16px;display:grid;grid-template-columns:repeat(${n},${w}px);gap:16px;font:15px/22px -apple-system,"Segoe UI",Arial,sans-serif;color:#333}
+figure{margin:0}
+.cell{width:${w}px;height:${h}px;display:flex;align-items:center;justify-content:center;overflow:hidden;outline:1px solid #ddd}
+.cell img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+figcaption{height:22px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+${css}</style>${cells.map((c) => `<figure><div class="cell">${c.html}</div><figcaption>${esc(c.label)}</figcaption></figure>`).join('')}`;
+    writeFileSync(join(tmp, 'sheet.html'), html);
+    const out = join(tmp, 'sheet.png');
+    spawnSync(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--allow-file-access-from-files', `--user-data-dir=${join(tmp, 'profile')}`,
+      `--window-size=${n * (w + 16) + 16},${rows * (h + 42) + 16}`, `--screenshot=${out}`, '--virtual-time-budget=3000', pathToFileURL(join(tmp, 'sheet.html')).href],
+    { env, stdio: 'ignore', timeout: 60_000 });
+    return existsSync(out) ? picture(out, env) : null;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
 
 /** The environment the engines run in. An app such as Claude Desktop starts the server without the shell's PATH, so
     the usual install folders for ffmpeg, whisper-cli, and Python are added after it; Python prints as it goes, so a
@@ -333,6 +448,68 @@ export function studioTools(root) {
     return lines.join('\n');
   };
 
+  /** import_media with a folder: every video, sound file, and picture in it, copied as a job (mcp/copy-files.mjs),
+      since a shoot's footage can take minutes to copy. */
+  const importFolder = (input, ctx, dir, src) => {
+    const { project, source, into, overwrite = false } = input;
+    if (input.name) throw new Refused('name is for a single file. Leave it out for a folder: each file keeps its own name.');
+    const real = realpathSync(src);
+    if (inside(real, realpathSync(root))) throw new Refused(`${source} holds the kit itself. Give the folder the footage is in.`);
+    if (inside(realpathSync(dir), real)) throw new Refused(`${source} is already inside projects/${project}/.`);
+    const busy = jobs.list().find((j) => j.key === `import:${project}` && j.status === 'running');
+    if (busy) throw new Refused(`An import into ${project} is still running (${busy.id}). Wait for it with job_status, then import again.`);
+    const found = walk(src, (f) => MEDIA.includes(extname(f).toLowerCase()));
+    if (!found.files.length) throw new Refused(`${source} has no video, sound file, or picture the engines read (${MEDIA.join(' ')})${found.other.length ? `; it has ${few(found.other)}` : ''}.`);
+    const plan = [];
+    const there = [];
+    let more = 0;
+    for (const { src: f, folder, name: file } of namesFor(found.files, src, (f) => into ?? (IMAGE.includes(extname(f).toLowerCase()) ? 'assets' : 'footage'))) {
+      const dest = join(dir, folder, file);
+      if (existsSync(dest) && !overwrite) there.push(`${folder}/${file}`);
+      else if (plan.length >= MAX_IMPORT) more++;
+      else plan.push({ src: f, dest, rel: `${folder}/${file}`, bytes: statSync(f).size });
+    }
+    const left = leftOut(found, 'videos, sound files, or pictures the engines read', more, ' Call import_media with the same folder again for the next ones.');
+    if (!plan.length) return text([`Nothing new to copy from ${source}: ${there.length} file(s) are already in projects/${project}/ (${few(there)}). Pass overwrite: true to replace them.`, left].filter(Boolean).join('\n\n'));
+    const bytes = plan.reduce((n, p) => n + p.bytes, 0);
+    if (statSync(src).dev !== statSync(dir).dev) {
+      const disk = statfsSync(dir);
+      const free = Number(disk.bavail) * Number(disk.bsize);
+      if (bytes > free - 1e9) throw new Refused(`The files come to ${size(bytes)}, and the disk the kit is on has ${size(free)} free. Make room, or import a subfolder.`);
+    }
+    const planFile = join(tmpdir(), `studio-import-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
+    writeFileSync(planFile, JSON.stringify({ overwrite, files: plan.map((p) => [p.src, p.dest, p.rel]) }));
+    const job = jobs.start({
+      label: `import ${plan.length} file(s) from ${source} into ${project}`,
+      key: `import:${project}`,
+      cmd: process.execPath,
+      args: [COPIER, planFile],
+      finish: async (j) => {
+        const marked = (sign) => new Set(j.log.split('\n').filter((l) => l.startsWith(`${sign} `)).map((l) => Number(l.split(' ')[1])));
+        const [ok, already] = [marked('+'), marked('=')];
+        const copied = plan.filter((_, i) => ok.has(i));
+        const raced = plan.filter((_, i) => already.has(i)).map((p) => p.rel);
+        const failed = j.log.split('\n').filter((l) => l.startsWith('! ')).map((l) => l.replace(/^! \d+ /, ''));
+        const out = [`Copied ${copied.length} of ${plan.length} file(s) from ${source} into projects/${project}/ (${size(copied.reduce((n, p) => n + p.bytes, 0))}).`];
+        for (const folder of ['footage', 'assets']) {
+          const here = copied.filter((p) => p.rel.startsWith(`${folder}/`)).map((p) => `${p.rel.slice(folder.length + 1)} (${size(p.bytes)})`);
+          if (here.length) out.push(`${folder}/: ${few(here, 30)}`);
+        }
+        if (there.length || raced.length) out.push(`Already there, not replaced (overwrite: true replaces them): ${few([...there, ...raced])}`);
+        if (failed.length) out.push(`Not copied:\n- ${failed.join('\n- ')}`);
+        if (left) out.push(left);
+        const kind = (p) => extname(p.dest).toLowerCase();
+        const shown = [...copied.filter((p) => VIDEO.includes(kind(p))), ...copied.filter((p) => IMAGE.includes(kind(p)))].slice(0, MAX_FRAMES);
+        if (shown.length) out.push(`The pictures, in order: ${shown.map((p) => p.rel).join(', ')}${shown.some((p) => VIDEO.includes(kind(p))) ? ' (a video\'s picture is a frame from one second in)' : ''}.`);
+        out.push(copied.some((p) => [...VIDEO, ...AUDIO].includes(kind(p)))
+          ? 'Next: transcribe the recording of the conversation (if there are several, name it with video, or ask the founder which one it is).'
+          : 'No video or sound came in, so there is nothing to transcribe yet.');
+        return withPictures(out.join('\n\n'), shown.map((p) => picture(p.dest, env, VIDEO.includes(kind(p)) ? { at: 1 } : {})));
+      },
+    });
+    return respond(job, input, ctx);
+  };
+
   const tools = [
     {
       name: 'get_status',
@@ -364,20 +541,23 @@ export function studioTools(root) {
     },
     {
       name: 'import_media',
-      title: 'Bring in a recording or picture',
-      description: 'Copies a file from this computer (the studio recording, a screen recording, a photo, a logo) into a project: videos and sound into footage/, pictures into assets/. Returns a frame or the picture, so you can check it is the right file.',
+      title: 'Bring in footage, recordings, or pictures',
+      description: `Copies a file, or a whole folder, from this computer into a project: the studio footage, a screen recording, sound, photos, a logo. Videos and sound go into footage/, pictures into assets/. A folder brings in every video, sound file, and picture the engines read, from its subfolders too, ${MAX_IMPORT} at most a call (call again for the next ones); hidden files, other kinds of file, and links that lead outside the folder are left out and listed. A file already in the project is never replaced unless overwrite is true. Returns a frame or the picture (for a folder, the first ${MAX_FRAMES}), so you can check it is the right footage. A folder of long recordings is copied as a job.`,
       inputSchema: object({
         project: PROJECT,
-        source: { type: 'string', minLength: 1, maxLength: 1000, description: 'The file\'s full path, such as ~/Downloads/interview.mov.' },
-        name: { type: 'string', pattern: '^[\\w.-]+$', maxLength: 80, description: 'The file name in the project, such as interview.mov (default: the source\'s name). Name the studio interview interview.<ext>.' },
+        source: { type: 'string', minLength: 1, maxLength: 1000, description: 'The file\'s or folder\'s full path, such as ~/Movies/acme-shoot or ~/Downloads/interview.mov.' },
+        name: { type: 'string', pattern: '^[\\w.-]+$', maxLength: 80, description: 'For a single file: its name in the project, such as interview.mov (default: the source\'s name). Name the studio interview interview.<ext>.' },
         into: { type: 'string', enum: ['footage', 'assets'], description: 'Where it goes (default: footage for video and sound, assets for pictures).' },
         overwrite: { type: 'boolean', description: 'Replace a file of the same name (default false).' },
+        wait_seconds: WAIT,
       }, ['project', 'source']),
       hints: { openWorld: false },
-      run: async ({ project, source, name, into, overwrite = false }) => {
+      run: async (input, ctx) => {
+        const { project, source, name, into, overwrite = false } = input;
         const dir = projectDir(root, project);
-        const src = resolve(source.replace(/^~(?=$|[\\/])/, homedir()));
-        if (!existsSync(src) || !statSync(src).isFile()) throw new Refused(`There is no file at ${source}.`);
+        const src = resolve(home(source));
+        if (existsSync(src) && statSync(src).isDirectory()) return importFolder(input, ctx, dir, src);
+        if (!existsSync(src) || !statSync(src).isFile()) throw new Refused(`There is no file or folder at ${source}.`);
         const ext = extname(src).toLowerCase();
         if (![...VIDEO, ...AUDIO, ...IMAGE].includes(ext)) throw new Refused(`${basename(src)} is not a video, a sound file, or a picture the engines read (${[...VIDEO, ...AUDIO, ...IMAGE].join(' ')}).`);
         const folder = into ?? (IMAGE.includes(ext) ? 'assets' : 'footage');
@@ -389,6 +569,99 @@ export function studioTools(root) {
         copyFileSync(src, dest);
         const pic = IMAGE.includes(ext) || VIDEO.includes(ext) ? picture(dest, env, VIDEO.includes(ext) ? { at: 1 } : {}) : null;
         return withPictures(`Copied to projects/${project}/${folder}/${file} (${mb(dest)}).${VIDEO.includes(ext) ? ' The picture is a frame from one second in.' : ''}`, [pic]);
+      },
+    },
+    {
+      name: 'import_brand',
+      title: 'Bring in a brand kit',
+      description: `Copies a brand kit from a folder on this computer into brands/<brand>/: logos (${LOGO.join(' ')}) into assets/ and fonts (${FONT.join(' ')}) into assets/fonts/, from subfolders too. Every other kind of file, hidden files, and links that lead outside the folder stay behind and are listed. A new brand starts as a copy of the example brand's brand.css and BRAND.md, so cards render at once; then rewrite both for this brand with write_file (brands/README.md is the contract). Without source, only the new brand is started, for a founder who has a website and no files. Returns the logos as a picture, each on light and on dark, so you can see which file suits which theme.`,
+      inputSchema: object({
+        brand: { ...NAME, description: 'The brand\'s folder in brands/, such as "acme". A new name starts a new brand.' },
+        source: { type: 'string', minLength: 1, maxLength: 1000, description: 'The brand kit\'s folder, such as ~/Downloads/acme-brand, or a single logo or font file.' },
+        overwrite: { type: 'boolean', description: 'Replace logos and fonts of the same name already in the brand (default false).' },
+      }, ['brand']),
+      hints: { openWorld: false },
+      run: async ({ brand, source, overwrite = false }) => {
+        if (brand === 'example-co') throw new Refused('example-co is the kit\'s fictional example. Give the founder\'s brand its own name, such as their company\'s.');
+        const dir = join(root, 'brands', brand);
+        const brandFile = (f) => [...LOGO, ...FONT].includes(extname(f).toLowerCase());
+        let found = { files: [], other: [], hidden: 0, outside: [], stopped: false };
+        let src = null;
+        if (source) {
+          src = resolve(home(source));
+          const st = existsSync(src) ? statSync(src) : null;
+          if (st?.isDirectory()) {
+            const real = realpathSync(src);
+            if (inside(real, realpathSync(root))) throw new Refused(`${source} holds the kit itself. Give the folder the brand kit is in.`);
+            if (existsSync(dir) && inside(realpathSync(dir), real)) throw new Refused(`${source} is already inside brands/${brand}/.`);
+            found = walk(src, brandFile);
+          } else if (st?.isFile()) {
+            if (!brandFile(src)) throw new Refused(`${basename(src)} is not a logo (${LOGO.join(' ')}) or a font (${FONT.join(' ')}).`);
+            found.files.push(src);
+          } else throw new Refused(`There is no file or folder at ${source}.`);
+          if (!found.files.length) throw new Refused(`${source} has no logo (${LOGO.join(' ')}) or font (${FONT.join(' ')})${found.other.length ? `; it has ${few(found.other)}` : ''}. Export the logo as SVG or PNG first.`);
+        }
+        const fresh = !existsSync(dir);
+        const started = [];
+        if (fresh) {
+          mkdirSync(join(dir, 'assets'), { recursive: true });
+          for (const f of ['brand.css', 'BRAND.md']) {
+            const from = join(root, 'brands', 'example-co', f);
+            if (existsSync(from)) { copyFileSync(from, join(dir, f)); started.push(f); }
+          }
+        }
+        const copied = [];
+        const there = [];
+        let more = 0;
+        for (const { src: f, folder, name: file } of namesFor(found.files, src, (f) => (FONT.includes(extname(f).toLowerCase()) ? 'assets/fonts' : 'assets'))) {
+          const dest = join(dir, folder, file);
+          const item = { dest, rel: `${folder}/${file}`, logo: folder === 'assets' };
+          if (existsSync(dest) && (!overwrite || realpathSync(dest) === realpathSync(f))) { there.push(item); continue; }
+          if (copied.length >= MAX_IMPORT) { more++; continue; }
+          mkdirSync(dirname(dest), { recursive: true });
+          copyFileSync(f, dest);
+          copied.push(item);
+        }
+        const lines = [];
+        if (fresh) {
+          lines.push(started.length
+            ? `Started brands/${brand}/ from the example brand: its ${started.join(' and ')} are still the example's (Example Co., a fictional company) until you rewrite them.`
+            : `Started brands/${brand}/. The example brand is not in this kit, so write brand.css from scratch as brands/README.md describes.`);
+        }
+        if (copied.length) {
+          const group = (logo) => copied.filter((c) => c.logo === logo).map((c) => c.rel.replace(/^assets\/(fonts\/)?/, ''));
+          lines.push([`Copied ${copied.length} file(s) from ${source} into brands/${brand}/:`,
+            ...(group(true).length ? [`logos, in assets/: ${few(group(true), 30)}`] : []),
+            ...(group(false).length ? [`fonts, in assets/fonts/: ${few(group(false), 30)}`] : [])].join('\n'));
+        }
+        if (there.length) lines.push(`Already there, not replaced (overwrite: true replaces them): ${few(there.map((t) => t.rel))}`);
+        const left = leftOut(found, 'logos or fonts', more, ' Call import_brand again for the next ones.');
+        if (left) lines.push(left);
+        const css = (b) => { try { return readFileSync(join(root, 'brands', b, 'brand.css'), 'utf8'); } catch { return null; } };
+        if (!fresh && css(brand) !== null && css(brand) !== css('example-co')) {
+          lines.push(`brands/${brand}/brand.css is already this brand's own. Point it at any new files with write_file, then check the cards with sample_cards.`);
+        } else lines.push([
+          `Next, with write_file${src ? '' : ', once a screenshot of the founder\'s website has shown you its colors'}:`,
+          `- brands/${brand}/brand.css: the colors (ask the founder before you guess one); --font-display and --font-body; and the logo lines, .logo, .theme-dark .logo, .theme-accent .logo, and .on-photo .logo, and the same for .mark, each url("assets/<file>"), with --logo-ratio as the logo's width divided by its height.`,
+          `- brands/${brand}/assets/fonts/fonts.css, which brand.css loads: an @font-face for each font file (brands/example-co/assets/fonts/fonts.css shows how). With no font files, set --font-display and --font-body to fonts this computer has, and say so. If a font came with a license file, name its license in BRAND.md.`,
+          `- brands/${brand}/BRAND.md: where each logo, color, and font came from.`,
+          `Then sample_cards shows the brand on every card. A project's cuts use it with "brand": "../../brands/${brand}".`,
+        ].join('\n'));
+        const logos = [...copied, ...there].filter((c) => c.logo);
+        const shown = logos.slice(0, 12);
+        let pictures = [];
+        if (shown.length) {
+          const pair = (f) => `<div class="pair"><div><img src="${pathToFileURL(f).href}"></div><div class="dark"><img src="${pathToFileURL(f).href}"></div></div>`;
+          const pic = sheet(shown.map((c) => ({ html: pair(c.dest), label: c.rel.replace(/^assets\//, '') })), {
+            cols: 3, w: 440, h: 150,
+            css: '.pair{display:grid;grid-template-columns:1fr 1fr;width:100%;height:100%}.pair>div{display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:150px;padding:16px;min-width:0}.pair>div.dark{background:#1f1f1f}',
+          }, env);
+          pictures = pic ? [pic] : shown.filter((c) => IMAGE.includes(extname(c.dest).toLowerCase())).slice(0, MAX_FRAMES).map((c) => picture(c.dest, env));
+          lines.push(pic
+            ? `The picture shows ${shown.length < logos.length ? `the first ${shown.length} of ${logos.length} logos` : 'each logo'} on light and on dark, with its file name.`
+            : 'No Chrome, so no picture of the SVG logos: the pictures are the PNG and JPEG ones. npm run doctor says how to set Chrome up.');
+        }
+        return withPictures(lines.join('\n\n'), pictures);
       },
     },
     {
@@ -562,6 +835,54 @@ export function studioTools(root) {
       run: async () => text(quick('engines/cards/render.mjs', ['--list']).out),
     },
     {
+      name: 'sample_cards',
+      title: 'Show the brand on every card',
+      description: 'Draws one of each card (title, figure, quote, end card, lower third, caption, and the placeholder) in a brand, in 9:16 and 16:9, into build/cards-sample/ (npm run cards -- --sample brands/<brand>), and returns them as two pictures, one per shape, each card labeled. The words are the kit\'s placeholders; the colors, fonts, and logo are the brand\'s. Use it after you write a brand.css, and to show the founder the design before you make everything. Needs Chrome; takes a few seconds.',
+      inputSchema: object({ brand: { ...NAME, description: 'A folder in brands/, such as "acme".' }, wait_seconds: WAIT }, ['brand']),
+      hints: { idempotent: true },
+      run: async (input, ctx) => {
+        const dir = join(root, 'brands', input.brand);
+        if (!existsSync(join(dir, 'brand.css'))) {
+          const have = readdirSync(join(root, 'brands')).filter((f) => existsSync(join(root, 'brands', f, 'brand.css')));
+          throw new Refused(existsSync(dir)
+            ? `brands/${input.brand}/ has no brand.css yet. Write it with write_file (brands/README.md is the contract).`
+            : `There is no brand "${input.brand}". import_brand starts one${have.length ? `; the brands here are ${have.join(', ')}` : ''}.`);
+        }
+        const other = jobs.list().find((j) => j.status === 'running' && j.key?.startsWith('cards:') && j.key !== `cards:${input.brand}`);
+        if (other) throw new Refused(`${other.label} is still running (${other.id}) and writes to the same folder. Wait for it with job_status, then run this again.`);
+        const started = Date.now();
+        const job = jobs.start({
+          label: `card samples for ${input.brand}`,
+          key: `cards:${input.brand}`,
+          ...node('engines/cards/render.mjs', ['--sample', dir]),
+          finish: async () => {
+            const out = join(root, 'build', 'cards-sample');
+            const made = existsSync(out) ? readdirSync(out).filter((f) => /^(9x16|16x9)-[\w-]+\.png$/.test(f) && statSync(join(out, f)).mtimeMs >= started - 1000) : [];
+            if (!made.length) throw new Error('the cards engine wrote no samples');
+            const card = (f) => f.replace(/^\w+?-|\.png$/g, '');
+            const rank = (f) => { const i = SAMPLE_ORDER.indexOf(card(f)); return i < 0 ? SAMPLE_ORDER.length : i; };
+            const lines = [];
+            const pictures = [];
+            for (const [shape, cols, w, h] of [['9x16', 4, 225, 400], ['16x9', 3, 448, 252]]) {
+              const set = made.filter((f) => f.startsWith(`${shape}-`)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+              if (!set.length) continue;
+              lines.push(`${shape}: ${set.map(card).join(', ')}`);
+              const pic = sheet(set.map((f) => ({ html: `<img src="${pathToFileURL(join(out, f)).href}">`, label: card(f) })), {
+                cols, w, h, css: '.cell{background:repeating-conic-gradient(#cfcfcf 0 25%,#f2f2f2 0 50%) 0 0/24px 24px}',
+              }, env);
+              pictures.push(pic ?? picture(join(out, set[0]), env));
+            }
+            return withPictures([
+              `Drew ${made.length} sample cards for brands/${input.brand}/ into build/cards-sample/, one of each in 9:16 and 16:9. The pictures, one per shape, in this order:\n${lines.join('\n')}`,
+              'The words are the kit\'s placeholders, such as "Why we built Example Co."; the colors, fonts, and logo are the brand\'s. A checkerboard shows where a lower third or a caption is clear, over the video.',
+              'Check each card: the logo is there and sharp, the fonts are the brand\'s and not a stand-in such as Georgia or Arial, the accent color reads on the background, and the end card\'s dark theme suits the brand. Fix brand.css with write_file and run sample_cards again. read_file build/cards-sample/9x16-title.png opens one card full size.',
+            ].join('\n\n'), pictures);
+          },
+        });
+        return respond(job, input, ctx);
+      },
+    },
+    {
       name: 'record_voiceover',
       title: 'Record the voiceover',
       description: 'Speaks each line of a voiceover script (projects/<name>/vo.json) into its own MP3, in vo/, and checks each take against its words. Only lines that changed are recorded again. The default voice is Kokoro-82M, open source, which needs setting up (engines/voice/README.md); engine "say" makes a quick draft in the Mac\'s own voice.',
@@ -691,7 +1012,7 @@ export function studioTools(root) {
     {
       name: 'job_status',
       title: 'Wait for a job',
-      description: 'Waits for a job a tool started (transcribe, record_website, screenshot, record_voiceover, cut_video, run_example, fetch_music, fetch_engines) and returns its result when it finishes. Without job_id, lists the jobs since the server started.',
+      description: 'Waits for a job a tool started (import_media with a folder, transcribe, record_website, screenshot, sample_cards, record_voiceover, cut_video, run_example, fetch_music, fetch_engines) and returns its result when it finishes. Without job_id, lists the jobs since the server started.',
       inputSchema: object({ job_id: { type: 'string', pattern: '^job-\\d+$', description: 'Such as "job-3".' }, wait_seconds: WAIT }),
       hints: { readOnly: true },
       run: async (input, ctx) => {

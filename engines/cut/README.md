@@ -41,7 +41,8 @@ Output: `projects/<name>/out/<name>-<format>.mp4` (H.264, 30 fps, AAC, -14 LUFS)
 
 ## Segments
 
-Segments play in order, joined by a short dissolve (a quicker one between two soundbites).
+Segments play in order, joined by a short dissolve (a quicker one between two soundbites). `"transition": "cut"` on
+a segment joins it to the one before with a straight cut instead, and `"fadeblack"` dips to black.
 
 ### `clip`: a soundbite or a piece of footage
 
@@ -56,6 +57,7 @@ Segments play in order, joined by a short dissolve (a quicker one between two so
 | `src` | A video file |
 | `from`, `to` | Sentence ids from the transcript (`npm run soundbites`). The clip runs from the start of `from` to the end of `to`, with a little air each side |
 | `tighten` | On by default: a gap of more than 0.7 s between the picked sentences (a pause, or the host's next question) is cut out, on a jump cut. `false` keeps everything between |
+| `trim_in`, `trim_out` | Seconds added to the start and the end of a clip picked by sentence: `"trim_in": 1.2` starts it 1.2 s later, past a false start; `"trim_out": -0.8` ends it 0.8 s sooner. The clip starts 0.12 s before its first sentence, and the word times in the transcript say where to trim. Captions follow the trimmed clip |
 | `in`, `out` | Seconds, in place of `from` and `to`, for footage that is not in the transcript |
 | `audio` | `voice` (cleaned, leveled, music ducks; the default for soundbites), `room` (a low murmur; the default otherwise), `keep` (the clip's own sound), `mute` |
 | `fit` | `cover` (fill the frame; the default) or `contain` (whole picture, on the brand's paper color or with `"bg": "blur"`) |

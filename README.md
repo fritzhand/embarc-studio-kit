@@ -51,10 +51,13 @@ or make it yourself with `npm run example`.
 ## Use it from Claude Desktop, or any MCP client
 
 The kit is also an [MCP](https://modelcontextprotocol.io) server, so an assistant such as Claude Desktop can run its
-engines as tools, with no terminal: transcribe your interview, draft the storyboard, record your website, and cut the
-video, with each contact sheet shown to it as a picture. It starts from the same workflows as prompts, and it refuses a
-cut that would put a figure with no source, or a quote you did not say, on screen. Setup and the tools are in
-[`mcp/README.md`](mcp/README.md). In Claude Code, opening the kit's folder is enough: its `.mcp.json` names the server.
+engines as tools, with no terminal. Start its `make_everything` prompt: point it at your footage (`import_media` takes
+the whole folder) and your brand kit (`import_brand`), and answer five questions. It shows you a sample to approve, a
+short clip and your brand on every card (`sample_cards`), and then makes the long edit, a founder video, short clips,
+and product videos, looking at each contact sheet as a picture. Posts and one-pagers need a client that can run
+commands, such as Claude Code. It refuses a cut that would put a figure with no source, or a quote you did not say, on
+screen. Setup, the tools, and the prompts are in [`mcp/README.md`](mcp/README.md). In Claude Code, opening the kit's
+folder is enough: its `.mcp.json` names the server.
 
 ## What it needs
 

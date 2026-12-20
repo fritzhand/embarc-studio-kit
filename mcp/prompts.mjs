@@ -1,6 +1,8 @@
 /* prompts.mjs: the kit's workflows as MCP prompts, step-by-step guides an assistant starts from (Claude Code lists
-   them as slash commands, Claude Desktop under the + button). They follow AGENTS.md: prepare, record, transcribe,
-   storyboard, then cut, with the founder's own words and nothing invented. */
+   them as slash commands, Claude Desktop under the + button). make_everything is the whole job after a shoot: the
+   footage and the brand kit in, a few questions, a sample to approve, then every piece. The others are one piece each.
+   They follow AGENTS.md: prepare, record, transcribe, storyboard, then cut, with the founder's own words and nothing
+   invented. */
 
 /** An argument as a prompt uses it: one line, 100 characters at most, or `fallback`. */
 const arg = (value, fallback = '') => {
@@ -10,6 +12,38 @@ const arg = (value, fallback = '') => {
 const RULES = 'Use only my exact words. Put no name, figure, or claim on screen that I did not give you, and give every figure its source. Stop and ask me whenever something is unclear.';
 
 export const PROMPTS = [
+  {
+    name: 'make_everything',
+    title: 'Make everything from my footage',
+    description: 'After the shoot: point the assistant at your footage and your brand kit, answer five questions, and approve a sample. Then it makes what you asked for: the long edit, a founder video, short clips, product videos, posts, and one-pagers.',
+    arguments: [
+      { name: 'footage', description: 'The folder your footage is in, such as ~/Movies/acme-shoot.', required: false },
+      { name: 'brand', description: 'Your brand kit\'s folder, such as ~/Downloads/acme-brand, or your website.', required: false },
+      { name: 'project', description: 'A short name for the project, such as "acme".', required: false },
+    ],
+    text: (a) => {
+      const footage = arg(a.footage);
+      const brand = arg(a.brand);
+      const project = arg(a.project);
+      return `Make everything from my footage with the embarc-studio tools. I point you at my footage and my brand, answer five questions, and approve a sample; then you make it all. ${RULES}
+
+1. Setup. Start with get_status. If it lists a tool the engines need as missing, stop, and walk me through the fix npm run doctor prints beside it, one tool at a time (I run the commands in Terminal). Check again with get_status before you go on. If only the music is missing, fetch_music gets it.
+2. My footage. ${footage ? `It is in ${footage}.` : 'Ask me where it is: a folder, or the files.'} ${project ? `create_project "${project}" if it does not exist yet` : 'Ask me for a short project name, and create_project it'}, then bring the footage in with import_media (the folder as source, or one call per file). Look at the frames it returns, and tell me what came in: how many recordings, and anything that looks wrong.
+3. My brand. ${brand ? `It is at ${brand}.` : 'Ask me for my brand kit: a folder of logos and fonts, plus my colors, or just my website.'} With a folder, import_brand it, then write brand.css (and fonts.css for my fonts) with write_file, as import_brand and brands/README.md describe. With only a website, start the brand with import_brand and no source, take a screenshot of the site, read the colors from it, and write brand.css. Ask me before you guess any color. Ask for my website's address too, for the end card and any product video.
+4. Five questions. Ask them one at a time, in this order, and wait for each answer:
+   1. Who is it for: customers, investors, people I want to hire, or partners?
+   2. What should you make: the long edit, a founder video, short clips, product videos, and posts and one-pagers? Everything is the default.
+   3. Where will it be posted: LinkedIn, Instagram, TikTok, YouTube, or the website? That sets the shapes: video in 9:16 (Reels, TikTok, Shorts) or 16:9 (YouTube, LinkedIn, the website), and posts in 4:5 or 1:1. The kit cuts video only in 9:16 and 16:9; 4:5 and 1:1 are for posts, which the collateral builder makes.
+   4. What should people remember, and do next? One sentence and the ask, for the end card.
+   5. Is there anything to leave out?
+5. transcribe the conversation (if there are several recordings, ask me which one it is). Read every sentence with list_soundbites. Check each name and figure with me, and my name and role as they should appear on screen: speech recognition mishears.
+6. The sample, for my approval. With cut_video, cut one clip of 20 to 40 seconds from my strongest answer, in the shape I will post most: captions, my name and role in the lower third, and the end card with my sentence and ask from question 4. Run sample_cards for my brand too. Show me both contact sheets and say what to look at; the sample cards use placeholder words, and only their look is mine. Make nothing else until I approve: go on when I say yes, and first make any change I ask for.
+7. Make everything I asked for, one piece at a time, with the steps in the founder_video, short_clips, and product_video prompts: a storyboard first, with my yes on it. Point each cut at my brand ("brand": "../../brands/<brand>"). Look at every contact sheet before you call a piece done, and make the other shape where I post both.
+   The long edit is the whole conversation in 16:9, in the order it was recorded, with the pauses, false starts, and retakes cut. Make it as one cut (cut-long.json) of clips in sentence order, each one answer or less, joined with "transition": "cut". tighten, on by default, cuts every pause of more than 0.7 s between sentences. Leave out a false start or a retake by ending one clip before it and starting the next after it; trim_in and trim_out (seconds, from the word times in transcript.json) cut a stumble at the start of a clip's first sentence or the end of its last. Use "captions": { "style": "plain" }: it draws one caption picture per group of words, not one per word, so a long cut renders faster. Nothing in the kit limits how long a cut runs, but a long one takes a long time to render (a 60-second cut takes one to three minutes), so wait for it with job_status. The podcast episode workflow, with chapters and a cover quote, is still being written (AGENTS.md); say so if I ask for one.
+8. Posts and one-pagers go through the collateral builder: fetch_engines, share_brand, then the steps in vendor/collateral-builder/AGENTS.md (read_file). That step runs commands, so it needs a client that can run them, such as Claude Code. If you cannot, say so plainly and tell me what to ask there; never say it is done when it is not. Quote cards use my exact words from the transcript.
+9. Finish with the checks for me to do before I post: watch each video all the way through with the sound on; listen to every voiceover line; confirm every name, title, and figure on screen; make sure I have the right to use every photo, logo, and piece of music; and put the music credit in the post. Then list the path of every file you made, and everything you could not confirm.`;
+    },
+  },
   {
     name: 'founder_video',
     title: 'Make my founder video',
