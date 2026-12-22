@@ -372,6 +372,16 @@ for a in "$@"; do case "$a" in --screenshot=*) echo png > "\${a#--screenshot=}";
     assert.ok(existsSync(job.out));
     assert.equal(launches(), 3);
   }));
+  it('does not pass off an older card as the new one', () => withChrome(1, async (job, launches) => {
+    writeFileSync(job.out, 'old');
+    await renderCards([job]);
+    assert.equal(readFileSync(job.out, 'utf8'), 'png\n');
+    assert.equal(launches(), 2);
+  }));
+  it('says so when Chrome cannot start', () => withChrome(0, async (job) => {
+    chmodSync(process.env.CHROME_PATH, 0o644);
+    await assert.rejects(renderCards([job]), /could not start Chrome/);
+  }));
   it('gives up after three crashes, and says why', () => withChrome(99, async (job, launches) => {
     await assert.rejects(renderCards([job]), /Chrome did not write .*card\.png \(SIGABRT\)/);
     assert.equal(launches(), 3);
@@ -394,6 +404,7 @@ describe('the voice check', { skip: process.platform === 'win32' }, () => {
   it('takes "Company" for "Co.", and leaves "co-founder" alone', () => {
     assert.equal(check("I'm the founder of Example Co.", "I'm the founder of Example Company.").status, 0);
     assert.equal(check("I'm a co-founder.", "I'm a cofounder.").status, 0);
+    assert.equal(check("I'm a co-founder.", "I'm a co founder.").status, 0);
   });
   it('still stops on a changed word', () => {
     const r = check('We text the waiting list.', 'We test the whole building.');

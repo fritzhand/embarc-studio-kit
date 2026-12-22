@@ -256,12 +256,14 @@ function shoot(chrome, html, out, [w, h], transparent) {
   const tmp = join(tmpdir(), `card-${process.pid}-${Math.random().toString(36).slice(2)}.html`);
   writeFileSync(tmp, html);
   mkdirSync(dirname(resolve(out)), { recursive: true });
+  rmSync(resolve(out), { force: true });   // an older card must not pass for this one
   const args = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--allow-file-access-from-files', `--window-size=${w},${h}`,
     `--screenshot=${resolve(out)}`, '--virtual-time-budget=4000', ...(transparent ? ['--default-background-color=00000000'] : []), pathToFileURL(tmp).href];
   /* On a Mac, Chrome sometimes crashes on launch when several start at once, so a card gets three tries */
   return new Promise((ok, fail) => {
     const attempt = (left) => {
       const p = spawn(chrome, args, { stdio: 'ignore' });
+      p.on('error', (e) => { rmSync(tmp, { force: true }); fail(new Error(`could not start Chrome at ${chrome}: ${e.message}`)); });
       p.on('exit', (code, signal) => {
         if (!existsSync(resolve(out)) && left > 1) { attempt(left - 1); return; }
         rmSync(tmp, { force: true });
