@@ -2,13 +2,15 @@
    so nothing in your projects changes, and they need only Node: no Chrome, ffmpeg, or whisper. Where Chrome or ffmpeg
    is installed, a tool may also return pictures; no test depends on them. */
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { renderCards } from '../engines/cards/render.mjs';
 import { writeProject } from '../engines/motion/motion.mjs';
 import { checkCut } from './tools.mjs';
 import { createJobs } from './jobs.mjs';
@@ -344,6 +346,70 @@ describe('jobs', () => {
     assert.ok(jobs.cancel(a));
     await jobs.wait(a, 10);
     assert.equal(a.status, 'cancelled');
+  });
+});
+
+describe('the card renderer', { skip: process.platform === 'win32' }, () => {
+  /* a stand-in Chrome that crashes on its first `crashes` launches, then writes the picture it was asked for */
+  const withChrome = async (crashes, run) => {
+    const dir = mkdtempSync(join(tmpdir(), 'chrome-')), count = join(dir, 'count'), chrome = join(dir, 'chrome');
+    writeFileSync(chrome, `#!/bin/sh
+echo x >> "${count}"
+[ $(wc -l < "${count}") -le ${crashes} ] && kill -ABRT $$
+for a in "$@"; do case "$a" in --screenshot=*) echo png > "\${a#--screenshot=}";; esac; done
+`);
+    chmodSync(chrome, 0o755);
+    const old = process.env.CHROME_PATH;
+    process.env.CHROME_PATH = chrome;
+    const job = { template: 'title', data: { title: 'Hello' }, format: '9x16', brand: join(ROOT, 'brands', 'example-co'), out: join(dir, 'card.png') };
+    try { await run(job, () => readFileSync(count, 'utf8').trim().split('\n').length); } finally {
+      if (old === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = old;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  it('draws the card again when Chrome crashes', () => withChrome(2, async (job, launches) => {
+    await renderCards([job]);
+    assert.ok(existsSync(job.out));
+    assert.equal(launches(), 3);
+  }));
+  it('does not pass off an older card as the new one', () => withChrome(1, async (job, launches) => {
+    writeFileSync(job.out, 'old');
+    await renderCards([job]);
+    assert.equal(readFileSync(job.out, 'utf8'), 'png\n');
+    assert.equal(launches(), 2);
+  }));
+  it('says so when Chrome cannot start', () => withChrome(0, async (job) => {
+    chmodSync(process.env.CHROME_PATH, 0o644);
+    await assert.rejects(renderCards([job]), /could not start Chrome/);
+  }));
+  it('gives up after three crashes, and says why', () => withChrome(99, async (job, launches) => {
+    await assert.rejects(renderCards([job]), /Chrome did not write .*card\.png \(SIGABRT\)/);
+    assert.equal(launches(), 3);
+  }));
+});
+
+describe('the voice check', { skip: process.platform === 'win32' }, () => {
+  /* voice.mjs with stand-ins for the voice, ffmpeg, ffprobe, and whisper, so the check hears exactly `heard` */
+  const check = (say, heard) => {
+    const dir = mkdtempSync(join(tmpdir(), 'voice-check-'));
+    const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755); };
+    tool('say', 'exit 0'); tool('ffmpeg', 'exit 0'); tool('ffprobe', 'echo 1.0'); tool('whisper-cli', `echo "${heard}"`);
+    writeFileSync(join(dir, 'model.bin'), '');
+    writeFileSync(join(dir, 'vo.json'), JSON.stringify({ voice: { engine: 'Kokoro-82M', voice: 'af_heart', speed: 1 }, steps: [{ id: 'a', text: say }] }));
+    try {
+      return spawnSync(process.execPath, [join(ROOT, 'engines', 'voice', 'voice.mjs'), join(dir, 'vo.json'), '--engine', 'say'],
+        { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, WHISPER_MODEL: join(dir, 'model.bin') } });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  it('takes "Company" for "Co.", and leaves "co-founder" alone', () => {
+    assert.equal(check("I'm the founder of Example Co.", "I'm the founder of Example Company.").status, 0);
+    assert.equal(check("I'm a co-founder.", "I'm a cofounder.").status, 0);
+    assert.equal(check("I'm a co-founder.", "I'm a co founder.").status, 0);
+  });
+  it('still stops on a changed word', () => {
+    const r = check('We text the waiting list.', 'We test the whole building.');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /1 take\(s\) differ/);
   });
 });
 
