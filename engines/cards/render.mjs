@@ -258,9 +258,17 @@ function shoot(chrome, html, out, [w, h], transparent) {
   mkdirSync(dirname(resolve(out)), { recursive: true });
   const args = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--allow-file-access-from-files', `--window-size=${w},${h}`,
     `--screenshot=${resolve(out)}`, '--virtual-time-budget=4000', ...(transparent ? ['--default-background-color=00000000'] : []), pathToFileURL(tmp).href];
+  /* On a Mac, Chrome sometimes crashes on launch when several start at once, so a card gets three tries */
   return new Promise((ok, fail) => {
-    const p = spawn(chrome, args, { stdio: 'ignore' });
-    p.on('exit', (code) => { rmSync(tmp, { force: true }); existsSync(resolve(out)) ? ok(out) : fail(new Error(`Chrome did not write ${out} (exit ${code})`)); });
+    const attempt = (left) => {
+      const p = spawn(chrome, args, { stdio: 'ignore' });
+      p.on('exit', (code, signal) => {
+        if (!existsSync(resolve(out)) && left > 1) { attempt(left - 1); return; }
+        rmSync(tmp, { force: true });
+        existsSync(resolve(out)) ? ok(out) : fail(new Error(`Chrome did not write ${out} (${signal || `exit ${code}`})`));
+      });
+    };
+    attempt(3);
   });
 }
 

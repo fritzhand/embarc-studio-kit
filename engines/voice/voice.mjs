@@ -67,12 +67,13 @@ if (ENGINE === 'say') {
   if (r.status) { console.error('✗ speaking failed'); process.exit(r.status || 1); }
 }
 
-/* the check: transcribe each take and compare it with its line, letters only */
+/* the check: transcribe each take and compare it with its line, letters only. A voice may read "Co." as "Company", so
+   the two count as the same words; "co-founder" keeps its "co" */
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const below100 = (n) => (n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : ''));
 const words = (n) => (n < 100 ? below100(n) : n < 1000 ? ONES[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + below100(n % 100) : '') : words(Math.floor(n / 1000)) + ' thousand' + (n % 1000 ? ' ' + words(n % 1000) : ''));
-const letters = (t) => t.toLowerCase().replace(/\b\d{1,4}\b/g, (n) => words(parseInt(n, 10))).replace(/[^a-z]+/g, '');
+const letters = (t) => t.toLowerCase().replace(/\bco\b(?!-)/g, 'company').replace(/\b\d{1,4}\b/g, (n) => words(parseInt(n, 10))).replace(/[^a-z]+/g, '');
 const cer = (ref, hyp) => {
   const a = letters(ref), b = letters(hyp), d = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
