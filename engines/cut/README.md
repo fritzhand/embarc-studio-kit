@@ -133,6 +133,8 @@ The cut prints a warning, and still renders, when:
 - a card is not on screen long enough to read: about 0.5 s plus 0.3 s a word, and the last one at least 2 s (the hold
   HyperFrames measured from its own films).
 
+Start one render at a time. Two started together once left the second stuck while drawing its cards, with no error.
+
 Watch the whole video before you post it. The checks catch what a script can; they cannot hear a mumbled word
 or see a bad frame.
 
@@ -141,6 +143,8 @@ or see a bad frame.
 Each segment is rendered on its own (cards and captions are HTML drawn by Chrome in your brand, then laid over the
 footage), the segments are joined with `xfade`, and the sound is assembled in numpy, sample by sample, so every
 voice sits exactly under its picture. A still's slow push-in is rescaled every frame and eased at both ends. The
-voice chain is a high-pass, light noise reduction, a presence lift, compression, and loudness normalization; the
+voice chain is a high-pass, light noise reduction, a presence lift, compression, and loudness normalization. The noise
+reduction and the final limiter each hand the sound on late (25 ms and 5 ms), and the editor takes that back, so the
+voice stays with the lips; `npm test` measures it. The
 music is leveled by measurement, not by ear. The Embarc Collective Studio cuts its highlight reels with this
 editor.

@@ -35,7 +35,7 @@ it lives in, whatever folder the client starts it from.
   args = ["/path/to/embarc-studio-kit/mcp/server.mjs"]
   ```
 
-`npm run mcp -- --list` prints the tools, prompts, and guides without starting the server. `npm test` runs its tests.
+`npm run mcp -- --list` prints the tools, prompts, and guides without starting the server. `npm test` runs its tests and the lip sync check's.
 
 ## The tools
 

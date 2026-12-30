@@ -28,6 +28,8 @@ export const GUIDES = [
   ['engines/interview/PREP.md', 'Prepare for the studio', 'Watch your market, write your answers, practice, memorize'],
   ['engines/interview/QUESTIONS.md', 'The interview questions', 'Eighteen seeded questions in six parts'],
   ['engines/interview/RUN-OF-SHOW.md', 'The studio session', 'The session minute by minute, and the extra footage worth shooting'],
+  ['engines/interview/RECORDING.md', 'Recording with several cameras', 'OBS, sound, lights, and picking clips: what went wrong in our studio and what fixed it'],
+  ['engines/sync/README.md', 'Lip sync', 'Checking that the picture matches the sound, and lining it up'],
   ['engines/cut/STORYBOARD.md', 'Storyboard', 'How to plan the video scene by scene, with a blank storyboard'],
   ['engines/cut/README.md', 'The editor', 'The cut.json schema: soundbites, cutaways, cards, frames, captions, music'],
   ['engines/cards/README.md', 'The cards', 'Titles, figures, quotes, how-to steps, the website card, end cards'],
