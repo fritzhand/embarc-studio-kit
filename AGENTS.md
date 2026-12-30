@@ -13,6 +13,7 @@ is finished and what is not.
 | Engine | Folder | Makes | Run |
 |---|---|---|---|
 | Interview | `engines/interview/` | The preparation, the seeded questions, and the run of show, then the recording as numbered sentences with times | `npm run transcribe`, `npm run soundbites` |
+| Sync | `engines/sync/` | A check that lips and voice match, and the fix, before anything is cut (needs a Mac) | `npm run lipsync` |
 | Cut | `engines/cut/` | The storyboard, then the finished video from `cut.json`: soundbites, cutaways, cards, captions, voiceover, music | `npm run cut` |
 | Cards | `engines/cards/` | Titles, figures, quotes, how-to steps with callouts, the website with a QR code, captions, lower thirds, end cards, in the brand (the cut calls it) | `npm run cards` |
 | Screen | `engines/screen/` | Videos of a website or web app (scrolling, or live) and screenshots, desktop or phone, for browser and phone frames | `npm run record`, `npm run shoot` |
@@ -58,26 +59,29 @@ Start a project with `npm run new -- <name> --brand <brand>`.
    memorizes the opening line and the close (`engines/interview/PREP.md`). Help if asked, in their words.
 2. **Record.** The founder books a studio and records the seeded interview
    (`engines/interview/QUESTIONS.md`, `RUN-OF-SHOW.md`). Footage goes in `projects/<name>/footage/`.
-3. **Transcribe.** `npm run transcribe -- projects/<name>/footage/interview.mp4 projects/<name>/transcript.json --list`
-4. **Storyboard.** If `storyboard.md` has scenes, follow it. If it is blank, read the whole transcript
+3. **Check the lips against the voice**, before anything else: `npm run lipsync -- projects/<name>/footage/interview.mp4`
+   on a close-up, and again with `--fix` if it fails (`engines/sync/README.md`). If it cannot tell, look at a clap or a
+   word with a P or a B in it yourself. For several cameras, OBS, sound, and lights, see `engines/interview/RECORDING.md`.
+4. **Transcribe.** `npm run transcribe -- projects/<name>/footage/interview.mp4 projects/<name>/transcript.json --list`
+5. **Storyboard.** If `storyboard.md` has scenes, follow it. If it is blank, read the whole transcript
    (`npm run soundbites -- projects/<name>/transcript.json`) and draft one (`engines/cut/STORYBOARD.md`): for each
    part of the story, the sentence or run of sentences that says it best and stands alone, in this order: who they
    are, what they build, why, who it is for, why those people should care, and the ask. A 60-second cut has five or
    six soundbites, and a 2-minute cut ten or twelve. Show the draft to the founder before you write the cut, with
    what their market's videos have in common (`research.md`) and where theirs differs.
-5. **Record the product.** `npm run record` the website (scrolling) and the app (live, or a phone view), and
+6. **Record the product.** `npm run record` the website (scrolling) and the app (live, or a phone view), and
    `npm run shoot` the screenshots a step or the site card needs. Ask the founder for their own screen recordings
    of anything that needs clicks, and for photographs.
-6. **Write `cut.json`** from the storyboard (`engines/cut/README.md` is the schema). Mix the interview with the
+7. **Write `cut.json`** from the storyboard (`engines/cut/README.md` is the schema). Mix the interview with the
    product: open with a title card, put a lower third on the first soundbite, and wherever the founder describes
    the product, lay the website or app recording over the voice in a browser or phone frame (`frame`). Between
    soundbites, use stills (they move slowly), a step with a callout, a figure card with its source, and close on
    the website with a QR code and an end card with the URL and the music credit. Give the music's `bpm` so cards
    land on the beat. Add `"motion": true` if the founder wants the cards to move.
-7. **Render and look.** `npm run cut -- projects/<name>/cut.json --proof`, then open the `-proof.jpg` and check
+8. **Render and look.** `npm run cut -- projects/<name>/cut.json --proof`, then open the `-proof.jpg` and check
    every frame: captions readable, nothing cropped badly, the right picture over the right words.
-8. **Both shapes.** `--format 16x9` makes the landscape version from the same cut.
-9. **Hand over** the MP4s and the contact sheets, with a list of anything you could not confirm.
+9. **Both shapes.** `--format 16x9` makes the landscape version from the same cut.
+10. **Hand over** the MP4s and the contact sheets, with a list of anything you could not confirm.
 
 ### Short clips
 
@@ -132,7 +136,7 @@ Defaults the kit follows, from the motion doctrine HyperFrames measured on its o
 2. **Quotes are exact words.** A quote card or caption repeats what the person said, as they said it. Never tidy a
    quote or attach a name to words the person did not say. The cut warns when a quote card is not in the transcript.
 3. **Check the transcript against the recording** for names and numbers before they go on screen. Speech
-   recognition mishears.
+   recognition mishears. Ask for the spelling of every name and title before the edit.
 4. **Rights.** Use music, photos, and footage the founder has the right to use. Credit CC BY music on the end card
    and in the post. Show customers, logos, or other people only with permission.
 5. **Look before you hand over.** Render with `--proof` and look at the contact sheet. Say what you checked and what
@@ -154,6 +158,7 @@ npm run doctor                                   # what is installed
 npm run example                                  # the full pipeline on a fictional founder
 npm run new -- <name> --brand <brand>            # a new project folder
 npm run transcribe -- <video> <transcript.json> --list
+npm run lipsync -- <close-up.mp4> ... [--fix] [--also <wide.mp4>]
 npm run soundbites -- <transcript.json> [--find words]
 npm run voice -- <vo.json> [--engine say]
 npm run cards -- --list | --sample <brand dir>
@@ -164,5 +169,5 @@ npm run motion -- --sample <brand dir>            # one of each animated card (H
 npm run music                                    # the example soundtrack (CC BY 4.0)
 npm run engines:fetch                            # the collateral builder, the reel and tour engines, into vendor/
 npm run mcp -- --list                            # the MCP server's tools and prompts (an MCP client starts the server)
-npm test                                         # the MCP server's tests
+npm test                                         # the MCP server's tests, and the lip sync check's
 ```

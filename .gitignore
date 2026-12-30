@@ -25,3 +25,5 @@ projects/*/founder-lines/
 
 # the example's transcript is made by npm run example from a fictional voice, so it can be shared
 !projects/example/transcript.json
+
+__pycache__/

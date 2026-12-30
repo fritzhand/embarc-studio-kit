@@ -27,7 +27,8 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 RENDER = os.path.join(ROOT, "engines", "cards", "render.mjs")
 PAD_IN, PAD_OUT = 0.12, 0.28          # air kept around a soundbite picked by sentence
 INNER, GAP = 0.12, 0.7                # inside a soundbite: a gap longer than GAP is cut, keeping INNER of air each side
-VOICE = ("highpass=f=90,lowpass=f=12000,afftdn=nr=10:nf=-34:tn=1,"
+# afftdn hands the sound on 25 ms late, so the voice chain drops its first 25 ms; otherwise the voice trails the lips
+VOICE = ("highpass=f=90,lowpass=f=12000,afftdn=nr=10:nf=-34:tn=1,apad=pad_dur=0.025,atrim=start=0.025,asetpts=PTS-STARTPTS,"
          "equalizer=f=220:t=q:w=1:g=-2,equalizer=f=3200:t=q:w=1.2:g=3,"
          "acompressor=threshold=-24dB:ratio=3:attack=8:release=160:makeup=4,loudnorm=I=-16:TP=-1.5:LRA=7")
 ROOM = "highpass=f=80,lowpass=f=2500,loudnorm=I=-26:TP=-6,volume=0.3"   # a murmur under b-roll, no words
@@ -621,7 +622,7 @@ now = lufs(mix)
 if now > -60:
     mix *= 10 ** ((target - now) / 20)
 apath = os.path.join(BUILD, "mix.wav")
-run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", "alimiter=limit=0.89:level=false", apath],
+run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", "alimiter=limit=0.89:level=false:latency=1", apath],
     input=mix.astype(np.float32).tobytes())
 run(["ffmpeg", "-v", "error", "-y", "-i", video, "-i", apath, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
      "-movflags", "+faststart", "-shortest", OUT])

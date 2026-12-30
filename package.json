@@ -13,6 +13,7 @@
     "new": "node scripts/new-project.mjs",
     "example": "node scripts/make-example.mjs",
     "transcribe": "node engines/interview/transcribe.mjs",
+    "lipsync": "python3 engines/sync/lipsync.py",
     "soundbites": "node engines/interview/soundbites.mjs",
     "voice": "node engines/voice/voice.mjs",
     "cards": "node engines/cards/render.mjs",
@@ -23,7 +24,7 @@
     "music": "node music/fetch-music.mjs",
     "engines:fetch": "node scripts/fetch-engines.mjs",
     "mcp": "node mcp/server.mjs",
-    "test": "node --test mcp/server.test.mjs"
+    "test": "node --test mcp/server.test.mjs && python3 engines/sync/lipsync.test.py"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2"
