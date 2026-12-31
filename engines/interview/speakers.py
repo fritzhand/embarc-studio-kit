@@ -44,7 +44,7 @@ except ImportError as e:
     np = sherpa_onnx = None
     if __name__ == "__main__":
         if os.path.exists(VENV) and not os.environ.get("SPEAKERS_VENV"):      # it may be installed in the kit's own .venv
-            sys.exit(subprocess.run([VENV, *sys.argv], env={**os.environ, "SPEAKERS_VENV": "1"}).returncode)
+            os.execve(VENV, [VENV, *sys.argv], {**os.environ, "SPEAKERS_VENV": "1"})
         if not {"--names", "--help", "-h"} & set(sys.argv):
             die(f"{e.name} is not installed: pip3 install sherpa-onnx numpy (engines/interview/README.md, \"Who is speaking\")")
     else:
@@ -100,8 +100,8 @@ def label(sentences, audio, count, embed):
     for s, row in zip(heard, near):
         k = int(row.argmax())
         unsure = row[k] - np.delete(row, k).max() < CLOSE
-        t = s["start"]
-        while not unsure and s["end"] - s["start"] >= 2 * WINDOW and t + WINDOW <= s["end"] + 1e-6:
+        t, end = s["start"], min(s["end"], len(audio) / SR)                   # the picture can run on after the sound
+        while not unsure and end - s["start"] >= 2 * WINDOW and t + WINDOW <= end + 1e-6:
             piece = centers @ unit(embed(cut(t, t + WINDOW)))
             unsure = np.delete(piece, k).max() - piece[k] > CHANGE
             t += WINDOW / 2

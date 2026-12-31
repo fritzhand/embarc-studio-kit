@@ -745,9 +745,10 @@ export function studioTools(root) {
           label: `transcribe ${input.project}/footage/${pick}`,
           key: `transcribe:${input.project}`,
           ...node('engines/interview/transcribe.mjs', [src, out, ...(input.model ? ['--model', input.model.replace(/^~(?=$|[\\/])/, homedir())] : []), ...(input.speakers ? ['--speakers', String(input.speakers)] : [])]),
-          finish: async () => {
+          finish: async (j) => {
             const tr = JSON.parse(readFileSync(out, 'utf8'));
-            return text(`projects/${input.project}/transcript.json: ${tr.sentences.length} sentences from footage/${pick}. A soundbite in cut.json is one sentence ("from": "S4") or a run ("from": "S4", "to": "S6").\n\n${sentenceLines(tr)}`);
+            const warned = input.speakers ? j.log.split('\n').filter((l) => l.startsWith('! ')).map((l) => `\n${l}`).join('') : '';
+            return text(`projects/${input.project}/transcript.json: ${tr.sentences.length} sentences from footage/${pick}. A soundbite in cut.json is one sentence ("from": "S4") or a run ("from": "S4", "to": "S6").${warned}\n\n${sentenceLines(tr)}`);
           },
         });
         return respond(job, input, ctx);

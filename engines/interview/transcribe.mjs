@@ -15,7 +15,7 @@
  * ~/.cache/whisper/ggml-small.en.bin. Read the transcript before you quote it: speech recognition mishears names.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,8 +31,15 @@ if (!existsSync(SRC)) { console.error(`✗ no file ${SRC}`); process.exit(1); }
 if (!existsSync(MODEL)) { console.error(`✗ no whisper model at ${MODEL}: see engines/interview/README.md, "Set up"`); process.exit(1); }
 const PEOPLE = argv.includes('--speakers') ? Number(opt('--speakers')) : 0;
 if (argv.includes('--speakers') && !(Number.isInteger(PEOPLE) && PEOPLE >= 2 && PEOPLE <= 8)) { console.error('✗ --speakers is how many people talk, 2 to 8'); process.exit(1); }
-const speakers = (...args) => spawnSync(process.platform === 'win32' ? 'python' : 'python3', [join(dirname(fileURLToPath(import.meta.url)), 'speakers.py'), ...args], { stdio: 'inherit' }).status === 0;
-if (PEOPLE && !speakers('--check')) process.exit(1);   // before the long part, not after it
+/* not spawnSync: stopping this script has to stop the labeling too, or it would still write to the transcript */
+const speakers = (...args) => new Promise((done) => {
+  const child = spawn(process.platform === 'win32' ? 'python' : 'python3', [join(dirname(fileURLToPath(import.meta.url)), 'speakers.py'), ...args], { stdio: 'inherit' });
+  const stop = () => { child.kill('SIGKILL'); process.exit(143); };
+  process.once('SIGTERM', stop).once('SIGINT', stop);
+  const end = (ok) => { process.off('SIGTERM', stop).off('SIGINT', stop); done(ok); };
+  child.on('error', () => end(false)).on('exit', (code) => end(code === 0));
+});
+if (PEOPLE && !(await speakers('--check'))) process.exit(1);   // before the long part, not after it
 
 const work = mkdtempSync(join(tmpdir(), 'transcribe-'));
 const wav = join(work, 'audio.wav');
@@ -96,5 +103,5 @@ const out = { source: basename(SRC), duration, model: basename(MODEL), made: new
   note: 'Machine transcript. Check names, figures and anything you quote against the recording.', sentences, words: clean };
 writeFileSync(OUT, JSON.stringify(out, null, 1) + '\n');
 console.log(`✓ ${sentences.length} sentences, ${clean.length} words → ${OUT}`);
-if (PEOPLE && !speakers(SRC, OUT, '--count', String(PEOPLE))) { console.error('✗ the transcript is written, without speaker labels'); process.exit(1); }
+if (PEOPLE && !(await speakers(SRC, OUT, '--count', String(PEOPLE)))) { console.error('✗ the transcript is written, without speaker labels'); process.exit(1); }
 if (argv.includes('--list')) spawnSync(process.execPath, [join(dirname(new URL(import.meta.url).pathname), 'soundbites.mjs'), OUT], { stdio: 'inherit' });

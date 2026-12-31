@@ -47,6 +47,23 @@ class Speakers(unittest.TestCase):
     def test_a_change_of_voice_inside_a_sentence_is_unsure(self):
         self.assertEqual(self.label([(0, 3), (1, 3), (0, 3), (1, 3), ((0, 1), 6)], 2)[1], ["S5"])
 
+    def test_a_short_change_of_voice_in_a_long_sentence_is_unsure(self):
+        audio, s = talk([(0, 3), (1, 3), (0, 3), (1, 3), (0, 4.8), (1, 1.2)])
+        n = int((s[4]["start"] + 4.8) * speakers.SR)                          # close the pause, and make them one sentence
+        audio = np.concatenate([audio[:n], audio[n + int(0.3 * speakers.SR):]])
+        s[4]["end"] += 1.2
+        speakers.label(s[:5], audio, 2, embed)
+        self.assertEqual((s[4]["speaker"], s[4].get("speaker_unsure")), ("A", True))
+
+    def test_a_sentence_may_end_after_the_sound_does(self):
+        audio, s = talk([(0, 3), (1, 3), (0, 3), (1, 3)])
+        s[3]["end"] += 4
+        def heard(x):
+            self.assertGreater(len(x), 0)
+            return embed(x)
+        speakers.label(s, audio, 2, heard)
+        self.assertEqual("".join(x["speaker"] for x in s), "ABAB")
+
     def test_a_sentence_too_short_to_hear_has_no_speaker(self):
         self.assertEqual(self.label([(0, 2), (1, 2), (0, 2), (1, 2), (0, 0.1)], 2), ("ABAB-", ["S5"]))
 
