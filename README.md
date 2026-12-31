@@ -72,6 +72,7 @@ folder is enough: its `.mcp.json` names the server.
 | whisper.cpp and a model | transcripts, and checking voice takes |
 | Kokoro-82M (optional) | the open-source voiceover |
 | `npm install` (optional) | the MCP server |
+| sherpa-onnx and a voice model (optional) | who says each sentence, when several people talk |
 | Apple's command line tools (optional, Mac) | the lip sync check |
 | HyperFrames (optional) | animated cards; downloads on first use |
 
