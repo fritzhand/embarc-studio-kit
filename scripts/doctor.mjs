@@ -19,6 +19,7 @@ const rows = [
   ['Chrome or Chromium', chrome, 'cards and captions', 'install Google Chrome, or set CHROME_PATH'],
   ['whisper-cli', ok('whisper-cli', ['--help']), 'transcribe; checks voice takes', 'brew install whisper-cpp'],
   ['whisper model', existsSync(model), 'transcribe', 'engines/interview/README.md, "Set up"'],
+  ['sherpa-onnx (optional)', ok('python3', [join(ROOT, 'engines', 'interview', 'speakers.py'), '--check']), 'who says each sentence', 'engines/interview/README.md, "Who is speaking"'],
   ['swiftc (optional, Mac)', ok('swiftc', ['--version']), 'the lip sync check', 'xcode-select --install; engines/sync/README.md'],
   ['segno (optional)', ok('python3', ['-c', 'import segno']), 'QR codes on cards', 'pip3 install segno'],
   ['Kokoro (optional)', existsSync(py) && ok(py, ['-c', 'import kokoro, soundfile']), 'voiceover in the open-source voice', 'engines/voice/README.md (or use --engine say for drafts)'],

@@ -63,6 +63,9 @@ Start a project with `npm run new -- <name> --brand <brand>`.
    on a close-up, and again with `--fix` if it fails (`engines/sync/README.md`). If it cannot tell, look at a clap or a
    word with a P or a B in it yourself. For several cameras, OBS, sound, and lights, see `engines/interview/RECORDING.md`.
 4. **Transcribe.** `npm run transcribe -- projects/<name>/footage/interview.mp4 projects/<name>/transcript.json --list`
+   If more than one person talks, add `--speakers 2` (how many there are), then ask who A and B are and name them with
+   `npm run speakers -- projects/<name>/transcript.json --names "Dana,Sam"`. Pick the camera and the name on screen from
+   the label, and listen first to any sentence marked `?`.
 5. **Storyboard.** If `storyboard.md` has scenes, follow it. If it is blank, read the whole transcript
    (`npm run soundbites -- projects/<name>/transcript.json`) and draft one (`engines/cut/STORYBOARD.md`): for each
    part of the story, the sentence or run of sentences that says it best and stands alone, in this order: who they
@@ -158,6 +161,7 @@ npm run doctor                                   # what is installed
 npm run example                                  # the full pipeline on a fictional founder
 npm run new -- <name> --brand <brand>            # a new project folder
 npm run transcribe -- <video> <transcript.json> --list
+npm run speakers -- <video> <transcript.json> --count 2 | <transcript.json> --names "Dana,Sam"
 npm run lipsync -- <close-up.mp4> ... [--fix] [--also <wide.mp4>]
 npm run soundbites -- <transcript.json> [--find words]
 npm run voice -- <vo.json> [--engine say]
@@ -169,5 +173,5 @@ npm run motion -- --sample <brand dir>            # one of each animated card (H
 npm run music                                    # the example soundtrack (CC BY 4.0)
 npm run engines:fetch                            # the collateral builder, the reel and tour engines, into vendor/
 npm run mcp -- --list                            # the MCP server's tools and prompts (an MCP client starts the server)
-npm test                                         # the MCP server's tests, and the lip sync check's
+npm test                                         # the MCP server's tests, the lip sync check's, and the speaker labels'
 ```

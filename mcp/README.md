@@ -47,7 +47,7 @@ it lives in, whatever folder the client starts it from.
 | `import_brand` | Copies a brand kit folder into `brands/<name>/`: logos into `assets/`, fonts into `assets/fonts/`, nothing else. A new brand starts from the example brand's `brand.css` and `BRAND.md`, so cards render at once. Shows each logo on light and on dark. |
 | `read_file` | Reads a guide, a project's files, or a picture. |
 | `write_file` | Writes a cut, a storyboard, a voiceover script, research notes, or a brand's files, inside `projects/` and `brands/` only. |
-| `transcribe` | The interview as numbered sentences with times (`npm run transcribe`). |
+| `transcribe` | The interview as numbered sentences with times (`npm run transcribe`). With `speakers`, how many people talk, it also says who speaks each one. |
 | `list_soundbites` | The sentences, or only those holding some words (`npm run soundbites`). |
 | `record_website` | A video of a website scrolling, or of a page as it moves, desktop or phone (`npm run record`), and a frame of it. |
 | `screenshot` | A screenshot of a page, desktop or phone (`npm run shoot`), returned as a picture. |

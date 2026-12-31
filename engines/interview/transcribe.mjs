@@ -5,9 +5,11 @@
  *   node engines/interview/transcribe.mjs <video or audio> [out.json]      default out: transcript.json beside the file
  *   node engines/interview/transcribe.mjs <file> --model ~/.cache/whisper/ggml-medium.en.bin
  *   node engines/interview/transcribe.mjs <file> --list                     also print the sentences
+ *   node engines/interview/transcribe.mjs <file> --speakers 2               also say who speaks each one (speakers.py)
  *
  * Runs whisper.cpp locally (nothing leaves the computer). The transcript has:
  *   sentences  [{ id: "S1", start, end, text }]   the units an agent picks soundbites by, in cut.json ("from": "S4")
+ *              with --speakers, also speaker: "A", "B"…, and speaker_unsure: true where the voice is not clear
  *   words      [{ w, start, end }]               for captions, timed to each word
  * Needs ffmpeg and whisper-cli (https://github.com/ggml-org/whisper.cpp) with a model, by default
  * ~/.cache/whisper/ggml-small.en.bin. Read the transcript before you quote it: speech recognition mishears names.
@@ -16,16 +18,21 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
 const opt = (n, d = null) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
-const pos = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--model'].includes(argv[i - 1])));
-if (!pos[0]) { console.error('usage: node engines/interview/transcribe.mjs <video or audio> [out.json] [--list]'); process.exit(1); }
+const pos = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--model', '--speakers'].includes(argv[i - 1])));
+if (!pos[0]) { console.error('usage: node engines/interview/transcribe.mjs <video or audio> [out.json] [--list] [--speakers 2]'); process.exit(1); }
 const SRC = resolve(pos[0]);
 const OUT = resolve(pos[1] || join(dirname(SRC), 'transcript.json'));
 const MODEL = (opt('--model') || process.env.WHISPER_MODEL || join(homedir(), '.cache', 'whisper', 'ggml-small.en.bin')).replace(/^~/, homedir());
 if (!existsSync(SRC)) { console.error(`✗ no file ${SRC}`); process.exit(1); }
 if (!existsSync(MODEL)) { console.error(`✗ no whisper model at ${MODEL}: see engines/interview/README.md, "Set up"`); process.exit(1); }
+const PEOPLE = argv.includes('--speakers') ? Number(opt('--speakers')) : 0;
+if (argv.includes('--speakers') && !(Number.isInteger(PEOPLE) && PEOPLE >= 2 && PEOPLE <= 8)) { console.error('✗ --speakers is how many people talk, 2 to 8'); process.exit(1); }
+const speakers = (...args) => spawnSync(process.platform === 'win32' ? 'python' : 'python3', [join(dirname(fileURLToPath(import.meta.url)), 'speakers.py'), ...args], { stdio: 'inherit' }).status === 0;
+if (PEOPLE && !speakers('--check')) process.exit(1);   // before the long part, not after it
 
 const work = mkdtempSync(join(tmpdir(), 'transcribe-'));
 const wav = join(work, 'audio.wav');
@@ -89,4 +96,5 @@ const out = { source: basename(SRC), duration, model: basename(MODEL), made: new
   note: 'Machine transcript. Check names, figures and anything you quote against the recording.', sentences, words: clean };
 writeFileSync(OUT, JSON.stringify(out, null, 1) + '\n');
 console.log(`✓ ${sentences.length} sentences, ${clean.length} words → ${OUT}`);
+if (PEOPLE && !speakers(SRC, OUT, '--count', String(PEOPLE))) { console.error('✗ the transcript is written, without speaker labels'); process.exit(1); }
 if (argv.includes('--list')) spawnSync(process.execPath, [join(dirname(new URL(import.meta.url).pathname), 'soundbites.mjs'), OUT], { stdio: 'inherit' });

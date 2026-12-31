@@ -9,6 +9,7 @@ Record the conversation, then turn it into numbered sentences an agent can pick 
 | [`RUN-OF-SHOW.md`](./RUN-OF-SHOW.md) | The 45-minute studio session, minute by minute, and the extra footage worth shooting |
 | [`RECORDING.md`](./RECORDING.md) | What we learned recording with several cameras: OBS, sound, lights, questions, and picking clips |
 | `transcribe.mjs` | A recording in, `transcript.json` out: every sentence (`S1`, `S2`…) and word, with times |
+| `speakers.py` | Who says each sentence, from one blended recording |
 | `soundbites.mjs` | The transcript as a numbered list, with `--find` to search it |
 
 ```bash
@@ -33,6 +34,37 @@ sentence's start to the end of the silence just before it, and ends the sentence
 the next one starts, measured from the sound itself. A soundbite cut by sentence therefore starts and ends in a
 pause. Words move with their sentence, so captions stay in step.
 
+## Who is speaking
+
+Optional, for a recording with two or more people on one sound track. Set it up once:
+
+```bash
+pip3 install sherpa-onnx numpy                       # or into the kit's .venv, which is also looked in
+npm run speakers -- --setup                          # the voice model, 27 MB
+```
+
+Then say how many people talk when you transcribe, or label a transcript you already have, and name the voices:
+
+```bash
+npm run transcribe -- <video> <transcript.json> --speakers 2 --list
+npm run speakers -- <video> <transcript.json> --count 2
+npm run speakers -- <transcript.json> --names "Dana,Sam"
+```
+
+A is whoever speaks first, B the next new voice. `npm run soundbites` then shows the speaker on every line, and a `?`
+where the voice is not clear or seems to change mid-sentence.
+
+- **It tells voices apart. It does not know whose they are.** Listen to a sentence from each before you name them.
+- **Give the right number.** It sorts into as many voices as you say. Everyone needs at least two full sentences.
+- **Listen to the `?` sentences, and to any you quote.** A one-word answer, two people talking at once, or two people run
+  together in one sentence can carry the wrong name, and not all of them get a `?`.
+- It has been tested on computer-made conversations with two and three voices, not yet on a long studio recording.
+
+It runs on your computer with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), which still installs on
+Intel Macs, and a voice model from [WeSpeaker](https://github.com/wenet-e2e/wespeaker) trained on VoxCeleb (CC BY 4.0).
+Nothing is uploaded, and no voiceprint is saved. A voiceprint can count as biometric data where you are, so tell the
+people you record.
+
 ## Before you transcribe
 
 Check that the lips match the voice ([`../sync/`](../sync/)). The fix moves the picture and leaves the sound alone, so a
@@ -43,7 +75,7 @@ transcript made earlier still fits, but there is no point picking soundbites fro
 - **The end of a sentence goes missing.** Sometimes a sentence is squeezed into too short a time and ends early, which
   cuts off its last words. Listen to the end of every sentence you pick. If there is speech in the gap before the next
   sentence, transcribe that short piece again on its own, or lengthen the clip with `trim_out`.
-- **Two people talk at once.** The times are wrong there. Listen to the spot and start the clip with `trim_in`.
+- **Two people talk at once.** The times are wrong there, and so may the speaker be. Listen to the spot and start the clip with `trim_in`.
 - **Names and companies.** Ask each person how their name, title, and company are written before the edit, and correct
   `transcript.json`, since the captions come from it. It writes our own name, Embarc, as "Embark".
 - **Time.** The small model took about 45 seconds for each minute recorded on an older Intel iMac. Do not transcribe or

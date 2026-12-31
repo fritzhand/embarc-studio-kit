@@ -291,7 +291,8 @@ function pictureAlpha(file, env, at) {
 /** The sentences of a transcript as numbered lines, as soundbites.mjs prints them. */
 function sentenceLines(tr, limit = 400) {
   const t = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
-  const lines = tr.sentences.slice(0, limit).map((s) => `${s.id.padEnd(5)} ${t(s.start)}  ${(s.end - s.start).toFixed(1).padStart(4)} s  ${s.text}`);
+  const who = (s) => (tr.speakers?.length ? `${tr.speakers.find((x) => x.id === s.speaker)?.name || s.speaker || ''}${s.speaker_unsure ? '?' : ''}`.padEnd(3) + ' ' : '');
+  const lines = tr.sentences.slice(0, limit).map((s) => `${s.id.padEnd(5)} ${t(s.start)}  ${(s.end - s.start).toFixed(1).padStart(4)} s  ${who(s)}${s.text}`);
   if (tr.sentences.length > limit) lines.push(`… ${tr.sentences.length - limit} more: list_soundbites with find searches them all`);
   return lines.join('\n');
 }
@@ -728,6 +729,7 @@ export function studioTools(root) {
         project: PROJECT,
         video: { type: 'string', pattern: '^[\\w.-]+$', maxLength: 80, description: 'A file in the project\'s footage/ (default: interview.* if there is one, otherwise the only video there).' },
         model: { type: 'string', maxLength: 500, description: 'A whisper model file (default ~/.cache/whisper/ggml-small.en.bin). ggml-medium.en.bin hears names better and runs slower.' },
+        speakers: { type: 'integer', minimum: 2, maximum: 8, description: 'How many people talk. Give it when there are two or more, and each sentence is labeled A, B… in the order they first speak, with a ? where the voice is not clear. The labels tell voices apart, not whose they are: ask who A is. Needs sherpa-onnx and its voice model (engines/interview/README.md, "Who is speaking").' },
         wait_seconds: WAIT,
       }, ['project']),
       hints: { idempotent: true },
@@ -742,7 +744,7 @@ export function studioTools(root) {
         const job = jobs.start({
           label: `transcribe ${input.project}/footage/${pick}`,
           key: `transcribe:${input.project}`,
-          ...node('engines/interview/transcribe.mjs', [src, out, ...(input.model ? ['--model', input.model.replace(/^~(?=$|[\\/])/, homedir())] : [])]),
+          ...node('engines/interview/transcribe.mjs', [src, out, ...(input.model ? ['--model', input.model.replace(/^~(?=$|[\\/])/, homedir())] : []), ...(input.speakers ? ['--speakers', String(input.speakers)] : [])]),
           finish: async () => {
             const tr = JSON.parse(readFileSync(out, 'utf8'));
             return text(`projects/${input.project}/transcript.json: ${tr.sentences.length} sentences from footage/${pick}. A soundbite in cut.json is one sentence ("from": "S4") or a run ("from": "S4", "to": "S6").\n\n${sentenceLines(tr)}`);

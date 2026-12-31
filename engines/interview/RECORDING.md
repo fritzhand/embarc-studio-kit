@@ -32,7 +32,7 @@ older Intel iMac, in December 2026. Your room will differ, but these are the pro
 - Test one person at a time, with silence between them. A moving meter does not prove that every microphone works.
 - After a break, check that every microphone is on and not muted. Ours were silent before one take.
 - If the mixer sends one blended signal, nobody's volume can be changed on its own later. Set each level first, with
-  normal speech peaking around -12 dB.
+  normal speech peaking around -12 dB. You can still tell who said what: see "Who is speaking" in [`README.md`](./README.md).
 
 ## Lip sync
 
